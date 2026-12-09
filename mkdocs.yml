@@ -92,3 +92,4 @@ nav:
   - Project:
       - Changelog: changelog.md
       - Releasing: releasing.md
+      - "Roadmap: AI workflows": roadmap/ai-workflows.md
