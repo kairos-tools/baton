@@ -126,6 +126,35 @@ Depth only affects speed and memory. Every depth gives exactly the same context.
 | `defaultStageOptions(StageOptions)` | pipeline | `StageOptions.defaults()` | used for stages added without options |
 | `unjoinedChildFailure` | pipeline | `FAIL_STAGE` | `IGNORE` logs the failure (logger `dev.baton`) and lets the stage succeed |
 | `runTimeout(Duration)` | pipeline | none | limit for a whole run |
+| `budget(String meter, long limit)` | run | none | the most a whole run, nested pipelines included, may record for `meter` with `StageContext.recordUsage`. See [Usage and budgets](#usage-and-budgets) |
+
+### Usage and budgets
+
+A stage records what it uses of a metered resource, such as model tokens or paid API
+calls, with `context.recordUsage("ai.tokens", 1_250)`. Recording is thread-safe, so
+child tasks can record too.
+
+- **Reported:** `StageResult.usage()` and `PipelineResult.usage()` give the totals by
+  meter, and the `StageFinished` and `RunFinished` events carry them. A stage's usage
+  covers all its attempts and child tasks; a nested pipeline stage's includes its
+  children's. Usage is reported whether or not there is a budget.
+- **Budgets** are run-scoped and overlay meter by meter: a run's `budget("ai.tokens", …)`
+  replaces the pipeline's budget for that meter and keeps the others. A nested
+  pipeline's own budgets are ignored; its stages count against the outer run's.
+- **Crossing a budget:** using exactly the limit is allowed. The amount that goes past
+  it is still recorded, and `recordUsage` throws `BudgetExceededException`, which fails
+  the stage. The run then stops like it does on a run timeout, whatever the stages'
+  failure policies: the rest of the layer is cancelled, no fallback runs, no later
+  layer starts, and the run ends `BUDGET_EXCEEDED`. A stage that catches the exception
+  still ends the run once it returns.
+- **Spring Boot:** `baton.budgets` sets them. Put meter names that contain dots in
+  brackets, or Spring reads the dots as nesting:
+
+  ```yaml
+  baton:
+    budgets:
+      "[ai.tokens]": 50000
+  ```
 
 ### Events (run-scoped)
 

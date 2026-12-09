@@ -29,7 +29,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <tr><td>{@value #RUN_DURATION}</td><td>timer</td><td>pipeline, status</td></tr>
  *   <tr><td>{@value #ACTIVE_RUNS}</td><td>gauge</td><td>pipeline</td></tr>
  *   <tr><td>{@value #DROPPED_EVENTS}</td><td>counter</td><td>pipeline</td></tr>
+ *   <tr><td>{@value #STAGE_USAGE}</td><td>counter</td><td>pipeline, stage (path), meter</td></tr>
+ *   <tr><td>{@value #RUN_USAGE}</td><td>counter</td><td>pipeline, meter</td></tr>
  * </table>
+ *
+ * <p>The usage counters add what stages recorded with
+ * {@code StageContext.recordUsage}. A nested pipeline stage's usage includes its
+ * children's, so sum {@value #RUN_USAGE}, not {@value #STAGE_USAGE}, for totals.</p>
  *
  * <p>Tag values come from pipeline names and stage ids, which are fixed when a
  * pipeline is built, so cardinality stays bounded. Register one instance per
@@ -50,6 +56,10 @@ public final class MicrometerPipelineListener implements PipelineListener {
     public static final String ACTIVE_RUNS = "baton.runs.active";
     /** Counter of events dropped because listeners fell behind. */
     public static final String DROPPED_EVENTS = "baton.events.dropped";
+    /** Counter of usage recorded by stages, by meter. */
+    public static final String STAGE_USAGE = "baton.stage.usage";
+    /** Counter of usage recorded by runs, by meter. */
+    public static final String RUN_USAGE = "baton.run.usage";
 
     private final MeterRegistry registry;
     private final Map<String, AtomicInteger> activeRuns = new ConcurrentHashMap<>();
@@ -83,7 +93,7 @@ public final class MicrometerPipelineListener implements PipelineListener {
                         .tag("stage", retrying.path().toString())
                         .register(registry)
                         .increment();
-            case StageFinished finished ->
+            case StageFinished finished -> {
                 Timer.builder(STAGE_DURATION)
                         .description("Time from a stage's start to its logical outcome")
                         .tag("pipeline", finished.pipelineName())
@@ -91,6 +101,15 @@ public final class MicrometerPipelineListener implements PipelineListener {
                         .tag("status", finished.status().name())
                         .register(registry)
                         .record(finished.duration());
+                finished.usage()
+                        .forEach((meter, amount) -> Counter.builder(STAGE_USAGE)
+                                .description("Usage recorded by stages")
+                                .tag("pipeline", finished.pipelineName())
+                                .tag("stage", finished.path().toString())
+                                .tag("meter", meter)
+                                .register(registry)
+                                .increment(amount));
+            }
             case RunFinished finished -> {
                 active(finished.pipelineName()).decrementAndGet();
                 Timer.builder(RUN_DURATION)
@@ -99,6 +118,13 @@ public final class MicrometerPipelineListener implements PipelineListener {
                         .tag("status", finished.status().name())
                         .register(registry)
                         .record(finished.duration());
+                finished.usage()
+                        .forEach((meter, amount) -> Counter.builder(RUN_USAGE)
+                                .description("Usage recorded by runs")
+                                .tag("pipeline", finished.pipelineName())
+                                .tag("meter", meter)
+                                .register(registry)
+                                .increment(amount));
                 if (finished.droppedEvents() > 0) {
                     Counter.builder(DROPPED_EVENTS)
                             .description("Events dropped because listeners fell behind")

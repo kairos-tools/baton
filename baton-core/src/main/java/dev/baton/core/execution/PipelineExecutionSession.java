@@ -57,8 +57,16 @@ public final class PipelineExecutionSession implements PipelineRun {
         this.events = RunEvents.create(definition.name(), listeners, config, runId);
         this.propagation = new Propagation(runId, definition.name(), config.contextPropagators());
         Deadline runDeadline = config.runTimeout().map(Deadline::after).orElseGet(Deadline::unlimited);
-        this.engine =
-                new ExecutionEngine(definition, executor, deadlines, control, events, runDeadline, config, propagation);
+        this.engine = new ExecutionEngine(
+                definition,
+                executor,
+                deadlines,
+                control,
+                events,
+                runDeadline,
+                config,
+                propagation,
+                new RunUsage(config.budgets()));
     }
 
     public PipelineResult executeSync() throws InterruptedException {
@@ -140,13 +148,15 @@ public final class PipelineExecutionSession implements PipelineRun {
                         result.context(),
                         result.stages(),
                         new java.util.concurrent.CancellationException("Pipeline execution was cancelled"),
-                        result.conflicts());
+                        result.conflicts(),
+                        result.usage());
             }
             PipelineRunStatus terminalStatus = switch (result.status()) {
                 case COMPLETED -> PipelineRunStatus.COMPLETED;
                 case FAILED -> PipelineRunStatus.FAILED;
                 case TIMED_OUT -> PipelineRunStatus.TIMED_OUT;
                 case CANCELLED -> PipelineRunStatus.CANCELLED;
+                case BUDGET_EXCEEDED -> PipelineRunStatus.BUDGET_EXCEEDED;
             };
             status.set(terminalStatus);
             events.runFinished(result);

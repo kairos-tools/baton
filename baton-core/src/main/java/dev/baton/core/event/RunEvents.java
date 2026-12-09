@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -120,6 +121,7 @@ public final class RunEvents {
                 result.failure(),
                 result.attempts(),
                 result.workerTermination(),
+                result.usage(),
                 end));
     }
 
@@ -141,16 +143,20 @@ public final class RunEvents {
 
     /** Ends the run's event stream with its outcome. */
     public void runFinished(PipelineResult result) {
-        runFinished(result.status(), result.failure());
+        runFinished(result.status(), result.failure(), result.usage());
     }
 
     /** Ends the run's event stream when there is no result (an unexpected engine failure). */
     public void runFinished(PipelineStatus status, Optional<Throwable> failure) {
+        runFinished(status, failure, Map.of());
+    }
+
+    private void runFinished(PipelineStatus status, Optional<Throwable> failure, Map<String, Long> usage) {
         if (!enabled()) {
             return;
         }
         Duration duration = Duration.ofNanos(System.nanoTime() - startedNanos);
         Instant now = Instant.now(clock);
-        sink.finish(dropped -> new RunFinished(runId, pipelineName, status, duration, failure, dropped, now));
+        sink.finish(dropped -> new RunFinished(runId, pipelineName, status, duration, failure, dropped, usage, now));
     }
 }

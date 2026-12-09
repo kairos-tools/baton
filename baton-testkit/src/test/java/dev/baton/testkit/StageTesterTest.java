@@ -77,4 +77,24 @@ class StageTesterTest {
         assertThat(interrupted.await(1, TimeUnit.SECONDS)).isTrue();
         assertThatThrownBy(() -> context.tasks().fork(() -> 1)).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void testContextKeepsRecordedUsage() throws Exception {
+        Stage metered = context -> {
+            context.recordUsage("ai.tokens", 40);
+            context.tasks()
+                    .fork(() -> {
+                        context.recordUsage("ai.tokens", 2);
+                        return null;
+                    })
+                    .join();
+            return ContextPatch.empty();
+        };
+
+        try (TestStageContext context = TestStageContext.empty()) {
+            metered.execute(context);
+            assertThat(context.usage()).isEqualTo(java.util.Map.of("ai.tokens", 42L));
+            assertThatThrownBy(() -> context.recordUsage("ai.tokens", -1)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 }

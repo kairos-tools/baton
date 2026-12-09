@@ -5,6 +5,8 @@ public final class dev.baton.micrometer.MicrometerPipelineListener implements de
   public static final java.lang.String RUN_DURATION;
   public static final java.lang.String ACTIVE_RUNS;
   public static final java.lang.String DROPPED_EVENTS;
+  public static final java.lang.String STAGE_USAGE;
+  public static final java.lang.String RUN_USAGE;
   public dev.baton.micrometer.MicrometerPipelineListener(io.micrometer.core.instrument.MeterRegistry);
   public void onEvent(dev.baton.api.event.PipelineEvent);
 }

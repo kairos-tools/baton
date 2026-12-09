@@ -168,6 +168,15 @@ class BatonAutoConfigurationTest {
     }
 
     @Test
+    void budgetsBindWithDottedMeterNames() {
+        runner.withPropertyValues("baton.budgets.[ai.tokens]=50000", "baton.budgets.calls=3")
+                .run(context -> assertThat(context.getBean(BatonConfig.class).budgets())
+                        .isEqualTo(java.util.Map.of("ai.tokens", 50_000L, "calls", 3L)));
+        runner.withPropertyValues("baton.budgets.calls=0")
+                .run(context -> assertThat(startupFailure(context)).contains("baton.budgets.calls must be at least 1"));
+    }
+
+    @Test
     void mdcPropagationCanBeTurnedOff() {
         runner.withPropertyValues("baton.integrations.mdc=false")
                 .run(context -> assertThat(context.getBean(BatonConfig.class).contextPropagators())

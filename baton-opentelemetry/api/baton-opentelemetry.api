@@ -18,6 +18,7 @@ public final class dev.baton.opentelemetry.OpenTelemetryPipelineListener impleme
   public static final java.lang.String RETRY_EVENT;
   public static final java.lang.String WORKER_TERMINATION;
   public static final java.lang.String DROPPED_EVENTS;
+  public static final java.lang.String USAGE_PREFIX;
   public dev.baton.opentelemetry.OpenTelemetryPipelineListener(io.opentelemetry.api.OpenTelemetry);
   public static dev.baton.opentelemetry.OpenTelemetryPipelineListener forCurrentContext(io.opentelemetry.api.OpenTelemetry);
   public void onEvent(dev.baton.api.event.PipelineEvent);

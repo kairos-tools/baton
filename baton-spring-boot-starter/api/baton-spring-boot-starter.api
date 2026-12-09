@@ -108,7 +108,7 @@ public final class dev.baton.spring.boot.BatonPipelineRegistrar implements org.s
 }
 
 public final class dev.baton.spring.boot.BatonProperties extends java.lang.Record {
-  public dev.baton.spring.boot.BatonProperties(dev.baton.spring.boot.BatonProperties$Context, dev.baton.spring.boot.BatonProperties$Conflicts, dev.baton.spring.boot.BatonProperties$Execution, dev.baton.spring.boot.BatonProperties$Events, java.lang.String, dev.baton.spring.boot.BatonProperties$StageSpec, dev.baton.spring.boot.BatonProperties$Integrations, java.util.Map<java.lang.String, dev.baton.spring.boot.BatonProperties$PipelineSpec>);
+  public dev.baton.spring.boot.BatonProperties(dev.baton.spring.boot.BatonProperties$Context, dev.baton.spring.boot.BatonProperties$Conflicts, dev.baton.spring.boot.BatonProperties$Execution, dev.baton.spring.boot.BatonProperties$Events, java.lang.String, dev.baton.spring.boot.BatonProperties$StageSpec, dev.baton.spring.boot.BatonProperties$Integrations, java.util.Map<java.lang.String, java.lang.Long>, java.util.Map<java.lang.String, dev.baton.spring.boot.BatonProperties$PipelineSpec>);
   public final java.lang.String toString();
   public final int hashCode();
   public final boolean equals(java.lang.Object);
@@ -119,6 +119,7 @@ public final class dev.baton.spring.boot.BatonProperties extends java.lang.Recor
   public java.lang.String defaultPipelineName();
   public dev.baton.spring.boot.BatonProperties$StageSpec defaultStage();
   public dev.baton.spring.boot.BatonProperties$Integrations integrations();
+  public java.util.Map<java.lang.String, java.lang.Long> budgets();
   public java.util.Map<java.lang.String, dev.baton.spring.boot.BatonProperties$PipelineSpec> pipelines();
 }
 

@@ -4,6 +4,18 @@ All notable changes to Baton are recorded here. Versions follow
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may
 change the API. Every public API change shows in `api/<module>.api`.
 
+## [Unreleased]
+
+### Added
+- Usage metering: `StageContext.recordUsage(meter, amount)`, reported in
+  `StageResult.usage()`, `PipelineResult.usage()` and the `StageFinished` and
+  `RunFinished` events. Nested stages roll up into their parents.
+- Run budgets: `BatonConfig.Builder.budget(meter, limit)` and the `baton.budgets`
+  property. Going past one fails the stage with `BudgetExceededException` and ends the
+  run with the new status `BUDGET_EXCEEDED` (`PipelineStatus` and `PipelineRunStatus`).
+- Micrometer counters `baton.stage.usage` and `baton.run.usage`; OpenTelemetry
+  `baton.usage.<meter>` span attributes. `TestStageContext.usage()` in the testkit.
+
 ## [0.1.0] - unreleased
 
 First release. Published first as the release candidate

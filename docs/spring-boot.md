@@ -42,6 +42,8 @@ baton:
     max-parallel-stages: 32
     max-child-tasks: 16
     run-timeout: 30s
+  budgets:                      # run budgets by meter; bracket names that contain dots
+    "[ai.tokens]": 50000
   events:
     buffer-capacity: 8192
     batch-interval: 10ms

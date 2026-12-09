@@ -29,8 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * span per stage, nested to match nested pipelines. Spans use the timestamps
  * carried by the events, so asynchronous delivery does not distort durations.
  *
- * <p>FAILED and TIMED_OUT stages and runs get status {@link StatusCode#ERROR} and a
- * recorded exception. Each retry adds a {@value #RETRY_EVENT} span event with the
+ * <p>FAILED and TIMED_OUT stages, and FAILED, TIMED_OUT and BUDGET_EXCEEDED runs, get
+ * status {@link StatusCode#ERROR} and a recorded exception. Recorded usage becomes one
+ * {@value #USAGE_PREFIX}{@code <meter>} attribute per meter on stage and run spans. Each retry adds a {@value #RETRY_EVENT} span event with the
  * failed attempt, its exception and the backoff, and each context write conflict
  * adds a {@value #CONFLICT_EVENT} event to the run span. Attributes: {@value #PIPELINE_NAME}, {@value #RUN_ID},
  * {@value #RUN_STATUS}, {@value #STAGE_PATH}, {@value #STAGE_STATUS}, {@value #STAGE_ATTEMPTS},
@@ -66,6 +67,8 @@ public final class OpenTelemetryPipelineListener implements PipelineListener {
     public static final String WORKER_TERMINATION = "baton.stage.worker_termination";
     /** Attribute: events dropped because listeners fell behind. */
     public static final String DROPPED_EVENTS = "baton.events.dropped";
+    /** Attribute prefix for recorded usage: {@code baton.usage.ai.tokens} for meter {@code ai.tokens}. */
+    public static final String USAGE_PREFIX = "baton.usage.";
 
     private static final AttributeKey<String> PIPELINE_NAME_KEY = AttributeKey.stringKey(PIPELINE_NAME);
     private static final AttributeKey<String> RUN_ID_KEY = AttributeKey.stringKey(RUN_ID);
@@ -201,6 +204,7 @@ public final class OpenTelemetryPipelineListener implements PipelineListener {
         span.setAttribute(STAGE_STATUS_KEY, finished.status().name());
         span.setAttribute(WORKER_TERMINATION_KEY, finished.workerTermination().name());
         span.setAttribute(STAGE_ATTEMPTS_KEY, (long) finished.attempts());
+        setUsage(span, finished.usage());
         if (finished.status() == StageStatus.FAILED || finished.status() == StageStatus.TIMED_OUT) {
             span.setStatus(StatusCode.ERROR, finished.status().name());
             finished.failure().ifPresent(span::recordException);
@@ -221,12 +225,18 @@ public final class OpenTelemetryPipelineListener implements PipelineListener {
         Span span = run.run;
         span.setAttribute(RUN_STATUS_KEY, finished.status().name());
         span.setAttribute(DROPPED_EVENTS_KEY, finished.droppedEvents());
+        setUsage(span, finished.usage());
         if (finished.status() == dev.baton.api.PipelineStatus.FAILED
-                || finished.status() == dev.baton.api.PipelineStatus.TIMED_OUT) {
+                || finished.status() == dev.baton.api.PipelineStatus.TIMED_OUT
+                || finished.status() == dev.baton.api.PipelineStatus.BUDGET_EXCEEDED) {
             span.setStatus(StatusCode.ERROR, finished.status().name());
             finished.failure().ifPresent(span::recordException);
         }
         span.end(finished.timestamp());
+    }
+
+    private static void setUsage(Span span, Map<String, Long> usage) {
+        usage.forEach((meter, amount) -> span.setAttribute(AttributeKey.longKey(USAGE_PREFIX + meter), amount));
     }
 
     /** One run's open spans. Events of one run are delivered sequentially. */

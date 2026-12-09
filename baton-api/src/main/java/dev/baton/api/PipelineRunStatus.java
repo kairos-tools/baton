@@ -13,5 +13,7 @@ public enum PipelineRunStatus {
     /** Finished; see {@link PipelineStatus#TIMED_OUT}. */
     TIMED_OUT,
     /** Finished; see {@link PipelineStatus#CANCELLED}. */
-    CANCELLED
+    CANCELLED,
+    /** Finished; see {@link PipelineStatus#BUDGET_EXCEEDED}. */
+    BUDGET_EXCEEDED
 }

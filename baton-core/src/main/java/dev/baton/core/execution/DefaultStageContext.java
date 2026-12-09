@@ -9,10 +9,14 @@ final class DefaultStageContext implements StageContext {
 
     private final ContextView context;
     private final StageTasks tasks;
+    private final RunUsage runUsage;
+    private final UsageCounter stageUsage;
 
-    DefaultStageContext(ContextView context, StageTasks tasks) {
+    DefaultStageContext(ContextView context, StageTasks tasks, RunUsage runUsage, UsageCounter stageUsage) {
         this.context = Objects.requireNonNull(context, "context");
         this.tasks = Objects.requireNonNull(tasks, "tasks");
+        this.runUsage = Objects.requireNonNull(runUsage, "runUsage");
+        this.stageUsage = Objects.requireNonNull(stageUsage, "stageUsage");
     }
 
     @Override
@@ -23,5 +27,10 @@ final class DefaultStageContext implements StageContext {
     @Override
     public StageTasks tasks() {
         return tasks;
+    }
+
+    @Override
+    public void recordUsage(String meter, long amount) {
+        runUsage.record(stageUsage, meter, amount);
     }
 }

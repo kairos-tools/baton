@@ -103,4 +103,37 @@ class MicrometerPipelineListenerTest {
                         .count())
                 .isEqualTo(2.0);
     }
+
+    @Test
+    void countsUsageByStageAndRun() throws Exception {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        RecordingListener done = new RecordingListener();
+        Pipeline pipeline = Pipeline.builder()
+                .name("assistant")
+                .listener(new MicrometerPipelineListener(registry))
+                .stage("classify", context -> {
+                    context.recordUsage("ai.tokens", 120);
+                    return ContextPatch.empty();
+                })
+                .stage("answer", context -> {
+                    context.recordUsage("ai.tokens", 300);
+                    return ContextPatch.empty();
+                })
+                .build();
+
+        pipeline.run(ContextView.empty(), RunOptions.defaults().withListener(done));
+        pipeline.run(ContextView.empty(), RunOptions.defaults().withListener(done));
+        done.awaitRunsFinished(2, Duration.ofSeconds(5));
+
+        assertThat(registry.get(MicrometerPipelineListener.STAGE_USAGE)
+                        .tags("pipeline", "assistant", "stage", "answer", "meter", "ai.tokens")
+                        .counter()
+                        .count())
+                .isEqualTo(600.0);
+        assertThat(registry.get(MicrometerPipelineListener.RUN_USAGE)
+                        .tags("pipeline", "assistant", "meter", "ai.tokens")
+                        .counter()
+                        .count())
+                .isEqualTo(840.0);
+    }
 }

@@ -6,7 +6,9 @@ import dev.baton.api.StageTasks;
 import dev.baton.api.TaskHandle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -16,12 +18,14 @@ import java.util.concurrent.ExecutionException;
  * A {@link StageContext} for calling a stage directly in a unit test.
  *
  * <p>Forked child tasks run on virtual threads. {@link #close()} interrupts any
- * child still running, like the runtime does when a stage returns.</p>
+ * child still running, like the runtime does when a stage returns. Usage the stage
+ * records is kept for {@link #usage()}; budgets are not enforced.</p>
  */
 public final class TestStageContext implements StageContext, AutoCloseable {
 
     private final ContextView context;
     private final Tasks tasks = new Tasks();
+    private final Map<String, Long> usage = new TreeMap<>();
 
     private TestStageContext(ContextView context) {
         this.context = Objects.requireNonNull(context, "context");
@@ -50,6 +54,27 @@ public final class TestStageContext implements StageContext, AutoCloseable {
     @Override
     public StageTasks tasks() {
         return tasks;
+    }
+
+    @Override
+    public void recordUsage(String meter, long amount) {
+        Objects.requireNonNull(meter, "meter");
+        if (meter.isBlank()) {
+            throw new IllegalArgumentException("meter must not be blank");
+        }
+        if (amount < 0) {
+            throw new IllegalArgumentException("amount must not be negative");
+        }
+        synchronized (usage) {
+            usage.merge(meter, amount, Long::sum);
+        }
+    }
+
+    /** {@return the usage the stage recorded so far, by meter name} */
+    public Map<String, Long> usage() {
+        synchronized (usage) {
+            return Map.copyOf(usage);
+        }
     }
 
     /** {@return how many child tasks the stage forked} */

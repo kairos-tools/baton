@@ -2,6 +2,7 @@ package dev.baton.api;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** The outcome of one stage in a pipeline run. */
@@ -42,5 +43,16 @@ public interface StageResult {
      */
     default List<StageResult> children() {
         return List.of();
+    }
+
+    /**
+     * Usage the stage recorded with {@link StageContext#recordUsage}, by meter, over
+     * all its attempts and child tasks. A nested pipeline stage's usage includes
+     * every stage of its child pipeline.
+     *
+     * @return the totals by meter name; empty if the stage recorded nothing
+     */
+    default Map<String, Long> usage() {
+        return Map.of();
     }
 }

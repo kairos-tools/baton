@@ -37,6 +37,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param defaultPipelineName the name of pipelines built without one
  * @param defaultStage options for stages declared without options
  * @param integrations which detected integrations to wire
+ * @param budgets the most a run may record per meter; meter names with dots need
+ *                brackets in YAML, such as {@code "[ai.tokens]": 50000}
  * @param pipelines pipelines declared in configuration, by bean name
  */
 @ConfigurationProperties("baton")
@@ -48,6 +50,7 @@ public record BatonProperties(
         String defaultPipelineName,
         StageSpec defaultStage,
         @DefaultValue Integrations integrations,
+        Map<String, Long> budgets,
         Map<String, PipelineSpec> pipelines) {
 
     /**

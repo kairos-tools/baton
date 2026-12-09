@@ -173,4 +173,38 @@ class OpenTelemetryPipelineListenerTest {
         assertThat(spans).containsOnlyKeys("broken", "fails");
         assertThat(spans.get("broken").getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
     }
+
+    @Test
+    void usageBecomesAttributesAndAnExceededBudgetIsAnError() throws Exception {
+        RecordingListener done = new RecordingListener();
+        Pipeline pipeline = Pipeline.builder()
+                .name("metered")
+                .config(dev.baton.api.BatonConfig.builder()
+                        .budget("ai.tokens", 10)
+                        .build())
+                .listener(new OpenTelemetryPipelineListener(otel))
+                .stage("spend", context -> {
+                    context.recordUsage("ai.requests", 1);
+                    context.recordUsage("ai.tokens", 25);
+                    return ContextPatch.empty();
+                })
+                .build();
+
+        pipeline.run(ContextView.empty(), RunOptions.defaults().withListener(done));
+        done.awaitRunsFinished(1, Duration.ofSeconds(5));
+
+        Map<String, SpanData> spans = exporter.getFinishedSpanItems().stream()
+                .collect(Collectors.toMap(SpanData::getName, Function.identity()));
+        SpanData stage = spans.get("spend");
+        assertThat(stage.getAttributes().get(io.opentelemetry.api.common.AttributeKey.longKey("baton.usage.ai.tokens")))
+                .isEqualTo(25L);
+        assertThat(stage.getAttributes()
+                        .get(io.opentelemetry.api.common.AttributeKey.longKey("baton.usage.ai.requests")))
+                .isEqualTo(1L);
+        SpanData run = spans.get("metered");
+        assertThat(run.getAttributes().get(io.opentelemetry.api.common.AttributeKey.longKey("baton.usage.ai.tokens")))
+                .isEqualTo(25L);
+        assertThat(run.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+        assertThat(run.getStatus().getDescription()).isEqualTo("BUDGET_EXCEEDED");
+    }
 }

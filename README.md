@@ -135,6 +135,14 @@ pipeline.run(input, RunOptions.defaults().withTimeout(Duration.ofSeconds(2)));  
   - A nested pipeline's own timeout also applies when it runs nested, capped by the
     nested stage's deadline.
 
+**Usage and budgets**
+- A stage records metered usage, such as model tokens, with
+  `context.recordUsage("ai.tokens", n)`. Totals show in `StageResult.usage()`,
+  `PipelineResult.usage()` and the finish events.
+- `BatonConfig.builder().budget("ai.tokens", 50_000)` caps a whole run, nested pipelines
+  included. The stage that goes past it fails with `BudgetExceededException`, and the
+  run stops at once and ends `BUDGET_EXCEEDED`.
+
 **Conditional stages**
 
 ```java

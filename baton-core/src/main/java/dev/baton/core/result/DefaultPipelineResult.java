@@ -6,6 +6,7 @@ import dev.baton.api.PipelineResult;
 import dev.baton.api.PipelineStatus;
 import dev.baton.api.StageResult;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -14,7 +15,8 @@ public record DefaultPipelineResult(
         ContextView context,
         List<StageResult> stages,
         Throwable error,
-        List<KeyConflict> conflicts)
+        List<KeyConflict> conflicts,
+        Map<String, Long> usage)
         implements PipelineResult {
 
     public DefaultPipelineResult {
@@ -22,12 +24,23 @@ public record DefaultPipelineResult(
         Objects.requireNonNull(context, "context");
         stages = List.copyOf(stages);
         conflicts = List.copyOf(conflicts);
+        usage = usage == null || usage.isEmpty() ? Map.of() : usage;
+    }
+
+    /** A result without recorded usage. */
+    public DefaultPipelineResult(
+            PipelineStatus status,
+            ContextView context,
+            List<StageResult> stages,
+            Throwable error,
+            List<KeyConflict> conflicts) {
+        this(status, context, stages, error, conflicts, Map.of());
     }
 
     /** A result without recorded conflicts. */
     public DefaultPipelineResult(
             PipelineStatus status, ContextView context, List<StageResult> stages, Throwable error) {
-        this(status, context, stages, error, List.of());
+        this(status, context, stages, error, List.of(), Map.of());
     }
 
     @Override

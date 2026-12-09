@@ -25,6 +25,8 @@ public final class dev.baton.testkit.TestStageContext implements dev.baton.api.S
   public static dev.baton.testkit.TestStageContext empty();
   public dev.baton.api.ContextView context();
   public dev.baton.api.StageTasks tasks();
+  public void recordUsage(java.lang.String, long);
+  public java.util.Map<java.lang.String, java.lang.Long> usage();
   public int forkedTaskCount();
   public void close();
 }

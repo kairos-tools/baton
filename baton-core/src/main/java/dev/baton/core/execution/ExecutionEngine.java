@@ -1,6 +1,7 @@
 package dev.baton.core.execution;
 
 import dev.baton.api.BatonConfig;
+import dev.baton.api.BudgetExceededException;
 import dev.baton.api.ContextKey;
 import dev.baton.api.ContextMergeException;
 import dev.baton.api.ContextPatch;
@@ -88,6 +89,10 @@ final class ExecutionEngine {
     private final Consumer<KeyConflict> parentConflicts;
     /** Carries the run's thread-bound context into every stage, child task and attempt. */
     private final Propagation propagation;
+    /** The run's usage and budgets, shared with nested engines. */
+    private final RunUsage usage;
+    /** This engine's usage totals: the run's for the outermost engine, else the nested stage's share. */
+    private final UsageCounter totals;
 
     private final Object state = new Object();
     private ContextView context;
@@ -110,7 +115,8 @@ final class ExecutionEngine {
             RunEvents events,
             Deadline runDeadline,
             BatonConfig config,
-            Propagation propagation) {
+            Propagation propagation,
+            RunUsage usage) {
         this(
                 definition,
                 executor,
@@ -122,7 +128,9 @@ final class ExecutionEngine {
                 List.of(new Observer(events, null)),
                 null,
                 null,
-                propagation);
+                propagation,
+                usage,
+                usage.totals());
     }
 
     private ExecutionEngine(
@@ -136,7 +144,9 @@ final class ExecutionEngine {
             List<Observer> observers,
             StagePath parentPath,
             Consumer<KeyConflict> parentConflicts,
-            Propagation propagation) {
+            Propagation propagation,
+            RunUsage usage,
+            UsageCounter totals) {
         this.definition = Objects.requireNonNull(definition, "definition");
         this.executor = Objects.requireNonNull(executor, "executor");
         this.deadlines = Objects.requireNonNull(deadlines, "deadlines");
@@ -150,6 +160,8 @@ final class ExecutionEngine {
         this.parentPath = parentPath;
         this.parentConflicts = parentConflicts;
         this.propagation = Objects.requireNonNull(propagation, "propagation");
+        this.usage = Objects.requireNonNull(usage, "usage");
+        this.totals = Objects.requireNonNull(totals, "totals");
     }
 
     DefaultPipelineResult execute(ContextView input) {
@@ -161,6 +173,9 @@ final class ExecutionEngine {
         try {
             for (LayerDefinition layer : definition.layers()) {
                 control.throwIfCancelled();
+                if (usage.exceeded() != null) {
+                    return partialResult(PipelineStatus.BUDGET_EXCEEDED, usage.exceeded());
+                }
                 if (inherited.isExpired()) {
                     return partialResult(PipelineStatus.TIMED_OUT, deadlineExpired());
                 }
@@ -185,6 +200,10 @@ final class ExecutionEngine {
                 if (control.isCancelled()) {
                     return partialResult(
                             PipelineStatus.CANCELLED, new CancellationException("Pipeline execution was cancelled"));
+                }
+                // A crossed budget ends the run whatever the stages' failure policies.
+                if (usage.exceeded() != null) {
+                    return partialResult(PipelineStatus.BUDGET_EXCEEDED, usage.exceeded());
                 }
 
                 StageResult trigger = layerOutcome.trigger();
@@ -217,7 +236,8 @@ final class ExecutionEngine {
             if (context == null) {
                 throw new IllegalStateException("Execution has not started");
             }
-            return new DefaultPipelineResult(status, context, snapshot(), failure, List.copyOf(conflicts));
+            return new DefaultPipelineResult(
+                    status, context, snapshot(), failure, List.copyOf(conflicts), totals.snapshot());
         }
     }
 
@@ -339,7 +359,7 @@ final class ExecutionEngine {
                     }
                 }
                 record(layerResults, i, result);
-                if (trigger == null && stopsPipeline(stages.get(i), result)) {
+                if (trigger == null && (stopsPipeline(stages.get(i), result) || usage.exceeded() != null)) {
                     trigger = result;
                     cancelUnfinished(tasks, fallbacks, layerResults);
                 }
@@ -450,7 +470,7 @@ final class ExecutionEngine {
                 .map(inherited::min)
                 .orElse(inherited);
 
-        StageRun run = new StageRun(pathOf(node.id()));
+        StageRun run = new StageRun(pathOf(node.id()), new UsageCounter(totals));
         TrackedTask<StageExecution> task = TrackedTask.submit(
                 executor,
                 deadline,
@@ -582,7 +602,9 @@ final class ExecutionEngine {
                     childObservers,
                     pathOf(node.id()),
                     this::recordChildConflict,
-                    propagation);
+                    propagation,
+                    usage,
+                    new UsageCounter(run.usage));
             run.childEngine = childEngine;
             cancel.set(childControl::cancel);
             if (run.isDone()) {
@@ -605,17 +627,18 @@ final class ExecutionEngine {
             childTasks.close();
             throw new CancellationException("Stage was cancelled");
         }
-        return executeStageBody(node, context, childTasks);
+        return executeStageBody(node, context, childTasks, run.usage);
     }
 
-    private ContextPatch executeStageBody(StageNode node, ContextView context, DefaultStageTasks childTasks)
+    private ContextPatch executeStageBody(
+            StageNode node, ContextView context, DefaultStageTasks childTasks, UsageCounter stageUsage)
             throws Exception {
         ContextPatch patch;
         try {
             control.throwIfCancelled();
             Stage stage = node.stage();
             patch = Objects.requireNonNull(
-                    stage.execute(new DefaultStageContext(context, childTasks)),
+                    stage.execute(new DefaultStageContext(context, childTasks, usage, stageUsage)),
                     "Stage returned a null ContextPatch: " + node.id());
         } catch (Throwable failure) {
             // The stage's own failure wins; children are only cancelled.
@@ -648,6 +671,10 @@ final class ExecutionEngine {
             case COMPLETED -> childEngine.writtenPatch();
             case CANCELLED -> throw new CancellationException("Nested pipeline was cancelled");
             case FAILED, TIMED_OUT -> throw new PipelineExecutionException(childResult);
+            case BUDGET_EXCEEDED -> {
+                BudgetExceededException exceeded = usage.exceeded();
+                throw exceeded != null ? exceeded : new PipelineExecutionException(childResult);
+            }
         };
     }
 
@@ -666,7 +693,8 @@ final class ExecutionEngine {
                     null,
                     task.workerTermination(),
                     childrenOf(task),
-                    attemptsOf(task));
+                    attemptsOf(task),
+                    usageOf(task));
         } finally {
             control.untrack(task);
         }
@@ -713,7 +741,8 @@ final class ExecutionEngine {
                     execution.patch(),
                     task.workerTermination(),
                     childrenOf(task),
-                    attemptsOf(task));
+                    attemptsOf(task),
+                    usageOf(task));
         } catch (StageAttemptTimeoutException e) {
             return unsuccessful(node, task, StageStatus.TIMED_OUT, e);
         } catch (TrackedTask.DeadlineExceededException e) {
@@ -743,7 +772,8 @@ final class ExecutionEngine {
                 null,
                 task.workerTermination(),
                 childrenOf(task),
-                attemptsOf(task));
+                attemptsOf(task),
+                usageOf(task));
     }
 
     private List<StageResult> childrenOf(TrackedTask<?> task) {
@@ -757,14 +787,23 @@ final class ExecutionEngine {
         return run == null ? 0 : run.attempts.get();
     }
 
+    private java.util.Map<String, Long> usageOf(TrackedTask<?> task) {
+        StageRun run = stageRuns.get(task);
+        return run == null ? java.util.Map.of() : run.usage.snapshot();
+    }
+
     /**
      * True when a FAILED or TIMED_OUT result should be handed to the stage's fallback.
-     * Not when the run is cancelled or the enclosing deadline has expired: the run is
-     * ending anyway.
+     * Not when the run is cancelled, the enclosing deadline has expired or a budget
+     * was crossed: the run is ending anyway.
      */
     private boolean needsFallback(StageNode node, StageResult result) {
         boolean failed = result.status() == StageStatus.FAILED || result.status() == StageStatus.TIMED_OUT;
-        return failed && node.options().fallback().isPresent() && !control.isCancelled() && !inherited.isExpired();
+        return failed
+                && node.options().fallback().isPresent()
+                && !control.isCancelled()
+                && !inherited.isExpired()
+                && usage.exceeded() == null;
     }
 
     /**
@@ -804,7 +843,8 @@ final class ExecutionEngine {
                     patch,
                     original.workerTermination(),
                     original.children(),
-                    original.attempts());
+                    original.attempts(),
+                    original.usage());
         } catch (CancellationException cancelled) {
             return original;
         } catch (TrackedTask.TaskExecutionException wrapped) {
@@ -838,7 +878,8 @@ final class ExecutionEngine {
                 null,
                 original.workerTermination(),
                 original.children(),
-                original.attempts());
+                original.attempts(),
+                original.usage());
     }
 
     /** Runs the fallback and waits for it; used where the layer has nothing else to do. */
@@ -1132,7 +1173,8 @@ final class ExecutionEngine {
                         result.output().orElse(null),
                         result.workerTermination(),
                         result.children(),
-                        result.attempts()));
+                        result.attempts(),
+                        result.usage()));
             } else {
                 adjusted.add(result);
                 if (patches[i] != null) {
@@ -1310,13 +1352,17 @@ final class ExecutionEngine {
     /** State shared by a stage's coordinator and its worker across attempts. */
     private static final class StageRun {
         final StagePath path;
+        /** Usage over all attempts and child tasks; adds into the engine's totals. */
+        final UsageCounter usage;
+
         final AtomicInteger attempts = new AtomicInteger();
         final CancelSlot cancel = new CancelSlot();
         volatile ExecutionEngine childEngine;
         volatile TrackedTask<?> self;
 
-        StageRun(StagePath path) {
+        StageRun(StagePath path, UsageCounter usage) {
             this.path = path;
+            this.usage = usage;
         }
 
         boolean isDone() {

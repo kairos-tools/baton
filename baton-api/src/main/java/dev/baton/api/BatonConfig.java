@@ -4,7 +4,10 @@ import dev.baton.api.propagation.ContextPropagator;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ThreadFactory;
@@ -25,8 +28,8 @@ import java.util.concurrent.ThreadFactory;
  * </ol>
  *
  * <p><b>Scope in nested pipelines.</b> <em>Run-scoped</em> settings (thread factory,
- * event settings, clock, listener error handler, context propagators) come from the
- * outermost run and
+ * event settings, clock, listener error handler, context propagators, budgets) come
+ * from the outermost run and
  * apply to nested pipelines too. Every other setting is <em>pipeline-scoped</em>: a
  * nested pipeline uses its own config, and a run's config overlays only the
  * outermost pipeline.</p>
@@ -75,6 +78,7 @@ public final class BatonConfig {
     private final Clock clock;
     private final String defaultPipelineName;
     private final List<ContextPropagator<?>> contextPropagators;
+    private final Map<String, Long> budgets;
 
     private BatonConfig(Builder builder) {
         contextFlattenDepth = builder.contextFlattenDepth;
@@ -96,6 +100,7 @@ public final class BatonConfig {
         clock = builder.clock;
         defaultPipelineName = builder.defaultPipelineName;
         contextPropagators = List.copyOf(builder.contextPropagators);
+        budgets = Collections.unmodifiableMap(new LinkedHashMap<>(builder.budgets));
     }
 
     /** {@return a config that sets nothing, so every setting has its built-in default} */
@@ -147,6 +152,8 @@ public final class BatonConfig {
         // instance is kept once, so overlaying a config derived from this one with
         // toBuilder() does not register its propagators twice.
         overrides.contextPropagators.forEach(merged::addPropagatorOnce);
+        // Budgets overlay meter by meter.
+        merged.budgets.putAll(overrides.budgets);
         return new BatonConfig(merged);
     }
 
@@ -289,6 +296,19 @@ public final class BatonConfig {
         return contextPropagators;
     }
 
+    /**
+     * The run's usage budgets (run-scoped), by meter name; default none. Unlike most
+     * settings they overlay meter by meter: a run's budget for one meter replaces
+     * that meter's budget from lower layers and keeps the others.
+     *
+     * @return the limit for each meter that has one
+     * @see Builder#budget(String, long)
+     * @see StageContext#recordUsage(String, long)
+     */
+    public Map<String, Long> budgets() {
+        return budgets;
+    }
+
     /** {@return the name of pipelines built without {@link Pipeline.Builder#name}; default "pipeline"} */
     public String defaultPipelineName() {
         return defaultPipelineName != null ? defaultPipelineName : DEFAULT_PIPELINE_NAME;
@@ -316,6 +336,7 @@ public final class BatonConfig {
         private Clock clock;
         private String defaultPipelineName;
         private final List<ContextPropagator<?>> contextPropagators = new ArrayList<>();
+        private final Map<String, Long> budgets = new LinkedHashMap<>();
 
         private Builder() {}
 
@@ -339,6 +360,7 @@ public final class BatonConfig {
             clock = config.clock;
             defaultPipelineName = config.defaultPipelineName;
             contextPropagators.addAll(config.contextPropagators);
+            budgets.putAll(config.budgets);
         }
 
         /**
@@ -576,6 +598,30 @@ public final class BatonConfig {
          */
         public Builder contextPropagator(ContextPropagator<?> propagator) {
             addPropagatorOnce(Objects.requireNonNull(propagator, "propagator"));
+            return this;
+        }
+
+        /**
+         * Sets a budget for a meter: the most a whole run, nested pipelines included,
+         * may record with {@link StageContext#recordUsage(String, long)}. The stage
+         * whose usage goes past it fails with {@link BudgetExceededException}, and the
+         * run ends {@link PipelineStatus#BUDGET_EXCEEDED}. Setting a meter again
+         * replaces its budget.
+         *
+         * @param meter the meter name, for example {@code "ai.tokens"}
+         * @param limit the most the run may use; at least 1
+         * @return this builder
+         * @throws IllegalArgumentException if the meter is blank or the limit is less than 1
+         */
+        public Builder budget(String meter, long limit) {
+            Objects.requireNonNull(meter, "meter");
+            if (meter.isBlank()) {
+                throw new IllegalArgumentException("meter must not be blank");
+            }
+            if (limit < 1) {
+                throw new IllegalArgumentException("limit must be at least 1");
+            }
+            budgets.put(meter, limit);
             return this;
         }
 

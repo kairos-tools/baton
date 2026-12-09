@@ -151,6 +151,14 @@ public class BatonAutoConfiguration {
         if (events.notifyNestedListeners() != null) {
             config.notifyNestedListeners(events.notifyNestedListeners());
         }
+        if (properties.budgets() != null) {
+            properties.budgets().forEach((meter, limit) -> {
+                if (limit == null || limit < 1) {
+                    throw new IllegalStateException("baton.budgets." + meter + " must be at least 1");
+                }
+                config.budget(meter, limit);
+            });
+        }
         if (properties.defaultPipelineName() != null) {
             config.defaultPipelineName(properties.defaultPipelineName());
         }

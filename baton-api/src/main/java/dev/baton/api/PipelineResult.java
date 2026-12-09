@@ -1,6 +1,7 @@
 package dev.baton.api;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** The terminal outcome of a pipeline run. */
@@ -60,6 +61,16 @@ public interface PipelineResult {
      */
     default List<KeyConflict> conflicts() {
         return List.of();
+    }
+
+    /**
+     * Usage recorded with {@link StageContext#recordUsage} during the run, by meter,
+     * including nested pipelines and stages that later failed or were cancelled.
+     *
+     * @return the run's totals by meter name; empty if nothing was recorded
+     */
+    default Map<String, Long> usage() {
+        return Map.of();
     }
 
     /**

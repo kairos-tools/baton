@@ -12,5 +12,10 @@ public enum PipelineStatus {
     /** A {@link FailurePolicy#FAIL_FAST} stage timed out, or the run's own timeout expired. */
     TIMED_OUT,
     /** The run was cancelled with {@link PipelineRun#cancel()}. */
-    CANCELLED
+    CANCELLED,
+    /**
+     * A stage's recorded usage went past one of the run's budgets; see
+     * {@link BatonConfig.Builder#budget(String, long)} and {@link BudgetExceededException}.
+     */
+    BUDGET_EXCEEDED
 }

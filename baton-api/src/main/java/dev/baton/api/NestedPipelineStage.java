@@ -49,7 +49,7 @@ public final class NestedPipelineStage implements Stage {
      *
      * @param stageContext the parent stage context; its snapshot is the child input
      * @return every key the child wrote, with its final value
-     * @throws PipelineExecutionException if the child ended FAILED or TIMED_OUT
+     * @throws PipelineExecutionException if the child ended FAILED, TIMED_OUT or BUDGET_EXCEEDED
      * @throws Exception if the child run was interrupted or cancelled
      */
     @Override
@@ -59,7 +59,7 @@ public final class NestedPipelineStage implements Stage {
         return switch (childResult.status()) {
             case COMPLETED -> writtenBy(childResult);
             case CANCELLED -> throw new CancellationException("Nested pipeline was cancelled");
-            case FAILED, TIMED_OUT -> throw new PipelineExecutionException(childResult);
+            case FAILED, TIMED_OUT, BUDGET_EXCEEDED -> throw new PipelineExecutionException(childResult);
         };
     }
 
